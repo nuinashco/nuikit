@@ -42,7 +42,7 @@ Families: one base class, its items registered under a `kind`, and a factory tha
 | `kind_path` | `kind_path(factory, kind)` returns the generated YAML path of a kind, relative to the configs directory. |
 | `kind_package` | `kind_package(factory, kind)` returns the config key a selected kind lands at: `<group>.<kind>`. |
 
-A family in one file (a project splits it into `base.py` and `items/`, FAM-1):
+A family in one file (a project splits it into a base module and one module per kind, FAM-1):
 
 ```python
 from abc import ABC, abstractmethod

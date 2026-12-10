@@ -48,8 +48,8 @@ class BaseFactory[T]:
     """Registry of one family of items, keyed by `kind`.
 
     Declare `class XFactory(BaseFactory[Item])`, then decorate items with
-    `@XFactory.register(kind)`. Items register on import, so a family's
-    `items/__init__.py` calls `import_submodules(__name__)`. `@register` must be the
+    `@XFactory.register(kind)`. Items register on import, so the package that holds
+    a family's kinds calls `import_submodules(__name__)`. `@register` must be the
     outermost decorator, above `@define`: attrs replaces the class, and the registry
     must hold the final one.
     """

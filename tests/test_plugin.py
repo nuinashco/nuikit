@@ -5,8 +5,9 @@ from __future__ import annotations
 import ast
 import importlib
 import re
+import subprocess
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,15 @@ FAMILY = {
     "add-family/templates/items__init__.py.tmpl": "<pkg>/<family>/items/__init__.py",
     "add-family-item/templates/item.py.tmpl": "<pkg>/<family>/items/<kind>.py",
 }
+FLAT = NAMES | {"<pkg>": "skillflat"}
+# Where the skill tells a flat family's kind, and that kind's test, to import from.
+FLAT_KIND = {"<pkg>.<family>.base": "<pkg>.<family>._base"}
+FLAT_TEST = {"<pkg>.<family>.base": "<pkg>.<family>"}
+FLAT_FAMILY = {
+    "add-family/templates/base.py.tmpl": "<pkg>/<family>/_base.py",
+    "add-family/templates/flat__init__.py.tmpl": "<pkg>/<family>/__init__.py",
+    "add-family-item/templates/item.py.tmpl": "<pkg>/<family>/<kind>.py",
+}
 SKILLS = ["add-config-field", "add-family", "add-family-item", "entry-point"]
 
 
@@ -70,14 +80,57 @@ def family(skills: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[P
     """
     root = tmp_path_factory.mktemp("family")
     for names in (NAMES, SECOND_KIND):
-        for template, target in FAMILY.items():
-            path = root / render(target, names)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            text = (skills / template).read_text(encoding="utf-8")
-            path.write_text(render(text, names))
+        write_family(root, skills, FAMILY, names)
     sys.path.insert(0, str(root))
     yield root
     sys.path.remove(str(root))
+
+
+@pytest.fixture(scope="module")
+def flat(skills: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """Render the flat layout of the same two kinds, as the package `skillflat`."""
+    root = tmp_path_factory.mktemp("flat")
+    for names in (FLAT, FLAT | {"<kind>": "steady", "<Kind>": "Steady"}):
+        write_family(root, skills, FLAT_FAMILY, FLAT_KIND | names)
+    sys.path.insert(0, str(root))
+    yield root
+    sys.path.remove(str(root))
+
+
+def write_family(
+    root: Path, skills: Path, layout: Mapping[str, str], names: Mapping[str, str]
+) -> None:
+    for template, target in layout.items():
+        path = root / render(target, names)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = (skills / template).read_text(encoding="utf-8")
+        path.write_text(render(text, names))
+
+
+def flat_family_check(skills: Path, package: str = "skillflat") -> Callable[[], None]:
+    """Return the invariant test the skill gives a project, filled for `package`."""
+    text = (skills / "add-family" / "SKILL.md").read_text(encoding="utf-8")
+    [test] = [block for block in PYTHON_BLOCK.findall(text) if "iter_modules" in block]
+    source = render(test, NAMES | {"<pkg>": package})
+    names: dict[str, Any] = {}
+    exec(compile(source, "add-family/SKILL.md", "exec", dont_inherit=True), names)
+    return names["test_every_public_module_of_a_flat_family_holds_the_kind_of_its_name"]
+
+
+def kinds_after_import(root: Path, family: str, *, factory_in: str) -> str:
+    """Return the kinds a new interpreter lists once it has imported only `family`."""
+    code = (
+        f"import {family}; from {factory_in} import SamplerFactory; "
+        "print(SamplerFactory.list_registered())"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        check=False,
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("skill", SKILLS)
@@ -115,6 +168,85 @@ def test_family_templates_build_a_family_that_registers_and_generates_configs(fa
         [("sampler/constant.yaml", "constant"), ("sampler/steady.yaml", "steady")],
         2,
     )
+
+
+def test_flat_templates_build_a_family_that_registers_and_exports_its_factory(flat):
+    files = registry.config_files("skillflat")
+    samplers = importlib.import_module("skillflat.samplers")
+
+    sampler = samplers.SamplerFactory.from_config({"kind": "steady", "value": 2.0})
+
+    assert ([(file.path, file.kind) for file in files], sampler.draw()) == (
+        [("sampler/constant.yaml", "constant"), ("sampler/steady.yaml", "steady")],
+        2,
+    )
+
+
+def test_importing_the_family_registers_its_kinds(family):
+    listed = kinds_after_import(
+        family, "skillcheck.samplers", factory_in="skillcheck.samplers.base"
+    )
+
+    assert listed == "['constant', 'steady']\n"
+
+
+def test_importing_the_flat_family_registers_its_kinds(flat):
+    listed = kinds_after_import(
+        flat, "skillflat.samplers", factory_in="skillflat.samplers"
+    )
+
+    assert listed == "['constant', 'steady']\n"
+
+
+def test_item_test_template_passes_against_the_flat_family_from_its_package(
+    skills, flat
+):
+    template = skills / "add-family-item" / "templates" / "test_item.py.tmpl"
+    rendered = flat / "skillflat_test_constant.py"
+    rendered.write_text(render(template.read_text(encoding="utf-8"), FLAT_TEST | FLAT))
+
+    module = importlib.import_module("skillflat_test_constant")
+
+    module.test_constant_sampler_always_draws_its_value()
+
+
+def test_flat_family_check_of_the_skill_leaves_a_family_with_items_alone(
+    skills, family
+):
+    flat_family_check(skills, "skillcheck")()
+
+
+def test_flat_family_check_of_the_skill_names_a_family_with_a_misnamed_kind(
+    skills, tmp_path, monkeypatch
+):
+    names = FLAT_KIND | NAMES | {"<pkg>": "skillodd"}
+    layout = FLAT_FAMILY | {
+        "add-family-item/templates/item.py.tmpl": "<pkg>/<family>/steady.py"
+    }
+    write_family(tmp_path, skills, layout, names)
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    with pytest.raises(AssertionError, match=r"skillodd\.samplers"):
+        flat_family_check(skills, "skillodd")()
+
+
+def test_flat_family_check_of_the_skill_passes_when_public_modules_are_the_kinds(
+    skills, flat
+):
+    flat_family_check(skills)()
+
+
+def test_flat_family_check_of_the_skill_names_a_family_with_a_public_helper(
+    skills, flat
+):
+    helper = flat / "skillflat" / "samplers" / "helpers.py"
+    helper.write_text("")
+
+    try:
+        with pytest.raises(AssertionError, match=r"skillflat\.samplers"):
+            flat_family_check(skills)()
+    finally:
+        helper.unlink()  # The family is shared by this module's tests.
 
 
 def test_multiple_family_field_of_the_skill_reports_every_bad_kind_by_its_path(

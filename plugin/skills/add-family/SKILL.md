@@ -1,6 +1,6 @@
 ---
 name: add-family
-description: Use when a project built on nuikit needs a new family, a concept with several interchangeable implementations chosen by a config `kind` (endpoints, samplers, metrics, collectors). Creates base.py with the abstract base, config and factory, items/, the import layer, the first kind, the generated configs and the tests.
+description: Use when a project built on nuikit needs a new family, a concept with several interchangeable implementations chosen by a config `kind` (endpoints, samplers, metrics, collectors). Creates base.py with the abstract base, config and factory, items/ or the project's flat layout, the import layer, the first kind, the generated configs and the tests.
 paths:
   - "src/**/*.py"
   - "configs/**/*.yaml"
@@ -10,7 +10,8 @@ paths:
 # Add a family
 
 A family is `src/<pkg>/<family>/`: `base.py` with the abstract base, its config schema and its factory, plus `items/`
-with one module per kind (FAM-1). Rules: [docs/guide.md](https://github.com/nuinashco/nuikit/blob/main/docs/guide.md)
+with one module per kind (FAM-1). If the project's families have a `_base.py` and no `items/`, the steps change as
+"A flat family" below says. Rules: [docs/guide.md](https://github.com/nuinashco/nuikit/blob/main/docs/guide.md)
 FAM-1..FAM-5; conventions TYP-5, TYP-6, ARC-1, ARC-4.
 
 Pick the names, then fill every `<...>` in the templates next to this file. Drop `from __future__ import annotations`
@@ -74,6 +75,52 @@ when the project's `requires-python` is 3.14 or later (TYP-3).
 7. Add the family to the "Extending" table in CONTRIBUTING.md: what to add, where, what selects it (FAM-5).
 8. `make check`.
 
+## A flat family
+
+FAM-1 also allows a family whose kinds sit beside the base, with no `items/`. A project uses one of the two layouts
+for all its families, so follow the families it already has.
+
+```text
+src/<pkg>/<family>/
+  __init__.py      exports the base, its config and its factory, then imports every module beside it
+  _base.py         what base.py holds above
+  _<helper>.py     anything else the kinds share
+  <kind>.py        one public module per kind, named after the kind
+```
+
+The steps above change in three places:
+
+- step 1: `templates/base.py.tmpl` -> `src/<pkg>/<family>/_base.py`;
+- step 2: `templates/flat__init__.py.tmpl` -> `src/<pkg>/<family>/__init__.py`, and there is no `items/`;
+- step 5, the field in "Kinds that run together" and every other module outside the family: import from the
+  package, `from <pkg>.<family> import <Family>Config, <Family>Factory`.
+
+The underscore is the only thing that tells a kind from a helper, so the project's `tests/test_invariants.py` checks
+it, once for all flat families:
+
+```python
+import importlib
+import pkgutil
+
+from nuikit import registry
+
+
+def test_every_public_module_of_a_flat_family_holds_the_kind_of_its_name():
+    for factory in registry.families("<pkg>"):
+        family, _, base = factory.__module__.rpartition(".")
+        if base != "_base":
+            # base.py: a family with items/, or families that share a package.
+            continue
+        modules = pkgutil.iter_modules(importlib.import_module(family).__path__)
+        public = {m.name for m in modules if not m.name.startswith("_")}
+        homes = {
+            kind: factory.get_class(kind).__module__.removeprefix(f"{family}.")
+            for kind in factory.list_registered()
+        }
+
+        assert homes == {name: name for name in public}, family
+```
+
 ## Families that share a base
 
 Two families whose kinds are variants of one thing, such as rewards and penalties that add up to one score, may
@@ -89,7 +136,7 @@ src/<pkg>/<package>/
 ```
 
 Each factory keeps its own `config_group`, so each family gets its own `configs/<group>/` and is selected on its own.
-A family that shares nothing with another keeps the layout above.
+A family that shares nothing with another keeps its own package, in the project's layout.
 
 ## Kinds that run together
 

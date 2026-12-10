@@ -1,0 +1,12 @@
+"""<Family> family: <what its kinds have in common, in one line>."""
+
+from __future__ import annotations
+
+from nuikit.registry import import_submodules
+
+from <pkg>.<family>._base import <Family>, <Family>Config, <Family>Factory
+
+# Every public module here is a kind; importing it registers it.
+import_submodules(__name__)
+
+__all__ = ["<Family>", "<Family>Config", "<Family>Factory"]
