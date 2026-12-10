@@ -54,7 +54,7 @@ family to a lazy `kind -> "module:Class"` map.
 ### FAM-1 MUST
 
 A family is `base.py` (abstract base, its config schema, its factory) plus an `items/` folder with one module per
-implementation. `items/__init__.py` calls `nuikit.registry.import_submodules(__name__)`, so adding an item is adding a
+implementation, or a flat package (below). `items/__init__.py` calls `nuikit.registry.import_submodules(__name__)`, so adding an item is adding a
 file. The family's `__init__.py` imports `items`, so importing the family registers its kinds. `make configs` and the
 invariant tests import the whole package (`nuikit.registry.import_tree`), so they see every family even before code
 uses it. `import_tree` reads only folders with an `__init__.py`, so every folder between `<pkg>` and a family has one;
@@ -73,22 +73,25 @@ A family may be flat instead, with its kinds beside the base and no `items/`:
 
 Every public module of a flat family is one kind and has the kind's name. The base and any helper start with an
 underscore: `import_submodules` imports them like the kinds, so the underscore is what tells a reader, and a test,
-which modules are kinds. The family's `__init__.py` exports the base, its config and its factory before it calls
+which modules are kinds. The family's `__init__.py` exports the base, its config and its factory, then calls
 `import_submodules(__name__)`. Code outside the family imports those names from the package
-(`from <pkg>.endpoints import EndpointFactory`); the kinds import them from `_base`. A flat family puts a kind one
-folder higher and needs no file that only imports its neighbours; `items/` leaves the family's package free for
-public modules that are not kinds. A project uses one of the two layouts for all its families.
+(`from <pkg>.endpoints import EndpointFactory`); the kinds import them from `_base`, which works whatever the
+`__init__.py` has run so far. A flat family puts a kind one folder higher and needs no `items/__init__.py`; `items/`
+leaves the family's package free for public modules that are not kinds. A project uses one of the two layouts for
+all its families.
 
 Families that share a base, such as rewards and penalties that add up to one score, may share one package. Its
 `base.py` holds the shared base and each family's base, config and factory. Logic over them goes in other modules of
 the package, such as a `scoring.py` that sums the kinds. Each family's kinds sit in a folder named after the family
 (`rewards/`, `penalties/`), whose `__init__.py` calls `import_submodules(__name__)` as `items/__init__.py` does. The
-package's `__init__.py` imports those folders. A family that shares nothing keeps its own package with `items/`.
+package's `__init__.py` imports those folders. Such a package keeps `base.py` and its family folders in a project
+with flat families too: its public modules are not kinds. A family that shares nothing keeps its own package, in the
+project's layout.
 
 *Check:* review; `tests/test_registry.py` covers `import_submodules`, `import_tree`, and the discovery of families
 that share a package; `tests/test_plugin.py` builds a family of each layout from the skills' templates. A project with
-flat families checks in its `tests/test_invariants.py` that each public module of a family holds the kind of its
-name; the `add-family` skill has the test.
+flat families checks in its `tests/test_invariants.py` that each public module of a flat family holds the kind of
+its name; the `add-family` skill has the test.
 
 ### FAM-2 MUST
 

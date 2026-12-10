@@ -16,13 +16,13 @@ and no `items/` is flat: see "In a flat family" below. Rules:
 [docs/guide.md](https://github.com/nuinashco/nuikit/blob/main/docs/guide.md) FAM-1..FAM-3, CFG-3, CFG-4; conventions
 TYP-4, TYP-5, STY-5.
 
-Read the family's `base.py` first: `<Family>`, `<Family>Config`, `<Family>Factory` and the abstract methods to
+Read the family's `base.py` (`_base.py` in a flat family) first: `<Family>`, `<Family>Config`, `<Family>Factory` and the abstract methods to
 implement. Fill every `<...>` in the templates next to this file; drop `from __future__ import annotations` when
 `requires-python` is 3.14 or later (TYP-3).
 
 | placeholder | is | example |
 |---|---|---|
-| `<pkg>`, `<family>`, `<Family>`, `<group>` | the family's names, as `base.py` spells them | `toy`, `samplers`, `Sampler`, `sampler` |
+| `<pkg>`, `<family>`, `<Family>`, `<group>` | the family's names, as its base module spells them | `toy`, `samplers`, `Sampler`, `sampler` |
 | `<method>`, `<Result>` | the abstract method to implement, and its return type | `draw`, `np.ndarray` |
 | `<kind>`, `<Kind>` | the kind, snake_case and CapWords | `sobol`, `Sobol` |
 | `<setting>: <type> = <default>` | its settings, one line each | `scramble: bool = True` |

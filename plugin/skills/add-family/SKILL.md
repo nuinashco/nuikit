@@ -1,6 +1,6 @@
 ---
 name: add-family
-description: Use when a project built on nuikit needs a new family, a concept with several interchangeable implementations chosen by a config `kind` (endpoints, samplers, metrics, collectors). Creates base.py with the abstract base, config and factory, items/, the import layer, the first kind, the generated configs and the tests.
+description: Use when a project built on nuikit needs a new family, a concept with several interchangeable implementations chosen by a config `kind` (endpoints, samplers, metrics, collectors). Creates base.py with the abstract base, config and factory, items/ or the project's flat layout, the import layer, the first kind, the generated configs and the tests.
 paths:
   - "src/**/*.py"
   - "configs/**/*.yaml"
@@ -10,7 +10,8 @@ paths:
 # Add a family
 
 A family is `src/<pkg>/<family>/`: `base.py` with the abstract base, its config schema and its factory, plus `items/`
-with one module per kind (FAM-1). Rules: [docs/guide.md](https://github.com/nuinashco/nuikit/blob/main/docs/guide.md)
+with one module per kind (FAM-1). If the project's families have a `_base.py` and no `items/`, the steps change as
+"A flat family" below says. Rules: [docs/guide.md](https://github.com/nuinashco/nuikit/blob/main/docs/guide.md)
 FAM-1..FAM-5; conventions TYP-5, TYP-6, ARC-1, ARC-4.
 
 Pick the names, then fill every `<...>` in the templates next to this file. Drop `from __future__ import annotations`
@@ -91,11 +92,11 @@ The steps above change in three places:
 
 - step 1: `templates/base.py.tmpl` -> `src/<pkg>/<family>/_base.py`;
 - step 2: `templates/flat__init__.py.tmpl` -> `src/<pkg>/<family>/__init__.py`, and there is no `items/`;
-- step 5, and every other module outside the family: import from the package,
-  `from <pkg>.<family> import <Family>Config, <Family>Factory`.
+- step 5, the field in "Kinds that run together" and every other module outside the family: import from the
+  package, `from <pkg>.<family> import <Family>Config, <Family>Factory`.
 
 The underscore is the only thing that tells a kind from a helper, so the project's `tests/test_invariants.py` checks
-it, once for all families:
+it, once for all flat families:
 
 ```python
 import importlib
@@ -104,15 +105,16 @@ import pkgutil
 from nuikit import registry
 
 
-def test_every_public_module_of_a_family_holds_the_kind_of_its_name():
+def test_every_public_module_of_a_flat_family_holds_the_kind_of_its_name():
     for factory in registry.families("<pkg>"):
-        family = factory.__module__.rpartition(".")[0]
+        family, _, base = factory.__module__.rpartition(".")
+        if base != "_base":
+            # base.py: a family with items/, or families that share a package.
+            continue
         modules = pkgutil.iter_modules(importlib.import_module(family).__path__)
         public = {m.name for m in modules if not m.name.startswith("_")}
-        prefix = f"{family}."
-        # A kind that outgrows one module becomes a folder of the same name.
         homes = {
-            kind: factory.get_class(kind).__module__.removeprefix(prefix).split(".")[0]
+            kind: factory.get_class(kind).__module__.removeprefix(f"{family}.")
             for kind in factory.list_registered()
         }
 
