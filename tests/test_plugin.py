@@ -6,7 +6,7 @@ import ast
 import importlib
 import re
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +47,13 @@ FAMILY = {
     "add-family/templates/items__init__.py.tmpl": "<pkg>/<family>/items/__init__.py",
     "add-family-item/templates/item.py.tmpl": "<pkg>/<family>/items/<kind>.py",
 }
+# The first entry is the one change the skill asks of a kind in a flat family.
+FLAT = {"<pkg>.<family>.base": "<pkg>.<family>._base"} | NAMES | {"<pkg>": "skillflat"}
+FLAT_FAMILY = {
+    "add-family/templates/base.py.tmpl": "<pkg>/<family>/_base.py",
+    "add-family/templates/flat__init__.py.tmpl": "<pkg>/<family>/__init__.py",
+    "add-family-item/templates/item.py.tmpl": "<pkg>/<family>/<kind>.py",
+}
 SKILLS = ["add-config-field", "add-family", "add-family-item", "entry-point"]
 
 
@@ -70,14 +77,43 @@ def family(skills: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[P
     """
     root = tmp_path_factory.mktemp("family")
     for names in (NAMES, SECOND_KIND):
-        for template, target in FAMILY.items():
-            path = root / render(target, names)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            text = (skills / template).read_text(encoding="utf-8")
-            path.write_text(render(text, names))
+        write_family(root, skills, FAMILY, names)
     sys.path.insert(0, str(root))
     yield root
     sys.path.remove(str(root))
+
+
+@pytest.fixture(scope="module")
+def flat(skills: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """Render the flat layout of the same two kinds, as the package `skillflat`."""
+    root = tmp_path_factory.mktemp("flat")
+    for names in (FLAT, FLAT | {"<kind>": "steady", "<Kind>": "Steady"}):
+        write_family(root, skills, FLAT_FAMILY, names)
+    sys.path.insert(0, str(root))
+    yield root
+    sys.path.remove(str(root))
+
+
+def write_family(
+    root: Path, skills: Path, layout: Mapping[str, str], names: Mapping[str, str]
+) -> None:
+    for template, target in layout.items():
+        path = root / render(target, names)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = (skills / template).read_text(encoding="utf-8")
+        path.write_text(render(text, names))
+
+
+def flat_family_check(skills: Path) -> Callable[[], None]:
+    """Return the invariant test the skill gives a project with flat families."""
+    text = (skills / "add-family" / "SKILL.md").read_text(encoding="utf-8")
+    [test] = [block for block in PYTHON_BLOCK.findall(text) if "iter_modules" in block]
+    names: dict[str, Any] = {}
+    exec(
+        compile(render(test, FLAT), "add-family/SKILL.md", "exec", dont_inherit=True),
+        names,
+    )
+    return names["test_every_public_module_of_a_family_holds_the_kind_of_its_name"]
 
 
 @pytest.mark.parametrize("skill", SKILLS)
@@ -115,6 +151,37 @@ def test_family_templates_build_a_family_that_registers_and_generates_configs(fa
         [("sampler/constant.yaml", "constant"), ("sampler/steady.yaml", "steady")],
         2,
     )
+
+
+def test_flat_templates_build_a_family_that_registers_and_exports_its_factory(flat):
+    files = registry.config_files("skillflat")
+    samplers = importlib.import_module("skillflat.samplers")
+
+    sampler = samplers.SamplerFactory.from_config({"kind": "steady", "value": 2.0})
+
+    assert ([(file.path, file.kind) for file in files], sampler.draw()) == (
+        [("sampler/constant.yaml", "constant"), ("sampler/steady.yaml", "steady")],
+        2,
+    )
+
+
+def test_flat_family_check_of_the_skill_passes_when_public_modules_are_the_kinds(
+    skills, flat
+):
+    flat_family_check(skills)()
+
+
+def test_flat_family_check_of_the_skill_names_a_family_with_a_public_helper(
+    skills, flat
+):
+    helper = flat / "skillflat" / "samplers" / "helpers.py"
+    helper.write_text("")
+
+    try:
+        with pytest.raises(AssertionError, match=r"skillflat\.samplers"):
+            flat_family_check(skills)()
+    finally:
+        helper.unlink()  # The family is shared by this module's tests.
 
 
 def test_multiple_family_field_of_the_skill_reports_every_bad_kind_by_its_path(

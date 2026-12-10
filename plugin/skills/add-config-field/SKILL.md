@@ -4,6 +4,7 @@ description: Use when adding or changing a setting in a project built on nuikit,
 paths:
   - "src/**/config.py"
   - "src/**/base.py"
+  - "src/**/_base.py"
   - "src/**/items/*.py"
   - "configs/**/*.yaml"
 ---
@@ -21,8 +22,8 @@ CFG-1..CFG-7; conventions DOC-7, STY-6, TYP-7.
    | the setting belongs to | schema | its mirror |
    |---|---|---|
    | one command | `<Command>Config` in `src/<pkg>/config.py` | `configs/defaults/<command>.yaml` |
-   | one kind of a family | `<Kind><Family>Config` in `items/<kind>.py` | `configs/<group>/<kind>.yaml` |
-   | every kind of a family | `<Family>Config` in `<family>/base.py` | every `configs/<group>/*.yaml` |
+   | one kind of a family | `<Kind><Family>Config` in the kind's module, `<kind>.py` | `configs/<group>/<kind>.yaml` |
+   | every kind of a family | `<Family>Config` in the family's `base.py`, or `_base.py` when it is flat | every `configs/<group>/*.yaml` |
 
 2. Add the field with a default. A value with no sensible default has none, and the mirror shows `???` (CFG-4); never
    a placeholder value. Type it as narrowly as pydantic checks: `PositiveInt`, `Literal["a", "b"]` for a small closed

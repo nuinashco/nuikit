@@ -1,16 +1,18 @@
 ---
 name: add-family-item
-description: Use when adding a kind to an existing nuikit family in a project, a new implementation that a config `kind` selects (a new endpoint, sampler, metric), or when writing a family's first kind. Creates the kind's module under items/ with its config, registers it, regenerates configs and adds its test.
+description: Use when adding a kind to an existing nuikit family in a project, a new implementation that a config `kind` selects (a new endpoint, sampler, metric), or when writing a family's first kind. Creates the kind's module with its config, registers it, regenerates configs and adds its test.
 paths:
   - "src/**/items/*.py"
   - "src/**/base.py"
+  - "src/**/_base.py"
   - "configs/**/*.yaml"
 ---
 
 # Add a kind to a family
 
 A kind is one module, `src/<pkg>/<family>/items/<kind>.py`, holding its config schema and its item class. `items/`
-imports every module in it, so the new file is all the registration there is (FAM-1). Rules:
+imports every module in it, so the new file is all the registration there is (FAM-1). A family with a `_base.py`
+and no `items/` is flat: see "In a flat family" below. Rules:
 [docs/guide.md](https://github.com/nuinashco/nuikit/blob/main/docs/guide.md) FAM-1..FAM-3, CFG-3, CFG-4; conventions
 TYP-4, TYP-5, STY-5.
 
@@ -49,3 +51,14 @@ implement. Fill every `<...>` in the templates next to this file; drop `from __f
    TST-3); a method that takes an `rng` gets `np.random.default_rng(0)`. Building from the generated YAML is already
    the invariant tests' job.
 6. `make check`.
+
+## In a flat family
+
+A flat family (FAM-1) keeps its kinds beside `_base.py`. The steps above change in four places:
+
+- the module is `src/<pkg>/<family>/<kind>.py` and its file name is the kind: the family's `__init__.py` imports
+  every module beside it;
+- it imports the base from `<pkg>.<family>._base`, where the template says `<pkg>.<family>.base`;
+- its test imports the factory from the package, `from <pkg>.<family> import <Family>Factory`;
+- any other module the kind needs in the family's folder starts with an underscore, since a public module there is
+  a kind.

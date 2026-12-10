@@ -25,7 +25,7 @@ this file and the code and tests it names in the same commit, then tagging a rel
 
 | area | rule |
 |---|---|
-| extension points | family = `base.py` + `items/`, `@Factory.register(kind)` outermost, auto-discovered |
+| extension points | family = `base.py` + `items/`, or flat with `_base.py` beside its kinds; `@Factory.register(kind)` outermost, auto-discovered |
 | config | Hydra composes, `Schema.from_hydra` validates (forbid + frozen), defaults in `Field` mirrored to `defaults/` and one file per kind, hand-written entry configs and presets on top |
 | errors | `nuikit.errors.UserError` with `exit_code`, one `cli_boundary` |
 | logging | structlog over stdlib, configured once by `configure_logging`, console in a TTY, JSON otherwise |
@@ -60,6 +60,25 @@ invariant tests import the whole package (`nuikit.registry.import_tree`), so the
 uses it. `import_tree` reads only folders with an `__init__.py`, so every folder between `<pkg>` and a family has one;
 it never imports `<pkg>.cli` or a `__main__` module.
 
+A family may be flat instead, with its kinds beside the base and no `items/`:
+
+```text
+<pkg>/endpoints/
+  __init__.py        exports Endpoint, EndpointConfig, EndpointFactory; then import_submodules(__name__)
+  _base.py           Endpoint (abstract), EndpointConfig, EndpointFactory
+  _retry.py          a helper that kinds share
+  passthrough.py     @EndpointFactory.register("passthrough")
+  litellm.py         @EndpointFactory.register("litellm")
+```
+
+Every public module of a flat family is one kind and has the kind's name. The base and any helper start with an
+underscore: `import_submodules` imports them like the kinds, so the underscore is what tells a reader, and a test,
+which modules are kinds. The family's `__init__.py` exports the base, its config and its factory before it calls
+`import_submodules(__name__)`. Code outside the family imports those names from the package
+(`from <pkg>.endpoints import EndpointFactory`); the kinds import them from `_base`. A flat family puts a kind one
+folder higher and needs no file that only imports its neighbours; `items/` leaves the family's package free for
+public modules that are not kinds. A project uses one of the two layouts for all its families.
+
 Families that share a base, such as rewards and penalties that add up to one score, may share one package. Its
 `base.py` holds the shared base and each family's base, config and factory. Logic over them goes in other modules of
 the package, such as a `scoring.py` that sums the kinds. Each family's kinds sit in a folder named after the family
@@ -67,7 +86,9 @@ the package, such as a `scoring.py` that sums the kinds. Each family's kinds sit
 package's `__init__.py` imports those folders. A family that shares nothing keeps its own package with `items/`.
 
 *Check:* review; `tests/test_registry.py` covers `import_submodules`, `import_tree`, and the discovery of families
-that share a package.
+that share a package; `tests/test_plugin.py` builds a family of each layout from the skills' templates. A project with
+flat families checks in its `tests/test_invariants.py` that each public module of a family holds the kind of its
+name; the `add-family` skill has the test.
 
 ### FAM-2 MUST
 
